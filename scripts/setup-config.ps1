@@ -11,7 +11,7 @@ $dotconfig = "$HOME\dotconfig"
 # Clone if not present
 if (-not (Test-Path $dotconfig)) {
     Write-Host "[INFO] Cloning dotconfig repository..."
-    git clone "git@github.com:zhengfran/dotconfig.git" $dotconfig
+    git clone --recurse-submodules "git@github.com:zhengfran/dotconfig.git" $dotconfig
 } else {
     Write-Host "[INFO] dotconfig directory already exists."
 }
@@ -75,6 +75,12 @@ New-ConfigLink -Source "$dotconfig\tools\yazi" `
                -Target "$env:APPDATA\yazi\config" -IsDirectory
 
 # --- emacs ---
+# Initialize only this submodule: do not roll back unrelated local submodule work.
+git -C $dotconfig submodule update --init --recursive -- basic/editor/emacs
+if ($LASTEXITCODE -ne 0) {
+    throw "Failed to initialize the Emacs configuration submodule."
+}
+
 # chemacs2
 if (-not (Test-Path "$HOME\.emacs.d")) {
     Write-Host "[INFO] Cloning chemacs2 into ~/.emacs.d..."

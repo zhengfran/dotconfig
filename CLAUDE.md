@@ -6,7 +6,7 @@ Personal dotfiles repository (`~/dotconfig`) for a cross-platform development en
 
 - **basic/shell/** — Shell configs: zsh (primary, with zim framework), bash, nushell, powershell. Common aliases/functions/env shared across shells via `basic/shell/common/`.
 - **basic/git/** — Git config. `gitconfig` (no identity) and `gitconfig-personal` are symlinked to `~/.gitconfig` / `~/.gitconfig-personal`; the work identity, credential helpers and machine-specific `safe.directory` entries live in the untracked `~/.gitconfig-local`. Identity is chosen per-repo by `[includeIf "hasconfig:remote.*.url:..."]` rules — this repo is public, so never commit the work email.
-- **basic/editor/emacs/** — Modular Emacs configuration (see `basic/editor/emacs/CLAUDE.md` for detailed architecture). This is the most actively developed part of the repo.
+- **basic/editor/emacs/** — Git submodule of [zhengfran/emacs-config](https://github.com/zhengfran/emacs-config), owning Emacs configuration, snippets and supporting scripts. Before editing it, read `basic/editor/emacs/CLAUDE.md`; standalone usage and dependencies are in `basic/editor/emacs/README.md`. Commit and push there before updating the pointer here.
 - **basic/editor/nvim/** — Neovim config.
 - **tools/** — Application configs: tmux, wezterm, yazi, herdr, rime (Rime IME, wanxiang schema), window managers (sway, omniwm, komorebi, yasb), automation (AutoHotkey).
 - **tools/ai/** — AI harness configs: `claude/` (Claude Code settings, statusline), `dsh/` (DeepSeek Harness profiles), `shared/` (global `AGENTS.md` for every harness).
@@ -49,7 +49,7 @@ The script is the source of truth for the full list.
 ## Key Conventions
 
 - **Git branch**: Active development is on `main`.
-- **Submodules**: `tools/ai/pi` and `tools/ai/skills` (see `.gitmodules`), both tracking `main`. Pull with `git pull --recurse-submodules` and check `git submodule status` before running `git submodule update`, which checks out the *recorded* commit and can roll a submodule back if its pointer hasn't been bumped yet.
+- **Submodules**: `basic/editor/emacs`, `tools/ai/pi` and `tools/ai/skills` (see `.gitmodules`), all tracking `main`. Pull with `git pull --recurse-submodules` and check `git submodule status` before running `git submodule update`, which checks out the *recorded* commit and can roll a submodule back if its pointer hasn't been bumped yet.
 - **Emacs config** is the primary focus. Read `basic/editor/emacs/CLAUDE.md` before modifying any `.el` files — it documents module load order, dependencies, and key variables.
 - **Emacs Lisp edits**: After editing `.el` files, delete any corresponding `.elc` files to avoid stale byte-compiled code.
 - **WSL awareness**: Many configs handle WSL path differences. Check `my/is-WSL` (Emacs) or `is_wsl()` (.commonprofile) for platform-conditional logic.
@@ -61,7 +61,7 @@ The script is the source of truth for the full list.
 
 **When to keep going and when to stop.** When a step doesn't need my input, keep going, and put status notes in the same message as your next action. Stop and ask only when you can't continue without me, or before anything destructive or outward-facing:
 - deleting or overwriting files outside this repo, including untracked live files under `~` (`~/.gitconfig-local`, `~/.config/mcp/secrets.env`, `~/.claude.json`, harness state dirs)
-- committing, pushing, force-pushing, or bumping a submodule pointer (`tools/ai/pi`, `tools/ai/skills`), unless I asked for it
+- committing, pushing, force-pushing, or bumping a submodule pointer (`basic/editor/emacs`, `tools/ai/pi`, `tools/ai/skills`), unless I asked for it
 - anything that would put a secret, work email, or internal hostname into a tracked file
 
 **Done means verified.** Finish with the check that fits what changed, and say if you could not run it:
@@ -75,10 +75,9 @@ The script is the source of truth for the full list.
 
 **Final report.** End a multi-step run with three short parts, in this order: **Needs from me** (decisions or actions only I can take, or "nothing"), **Changed** (files and behaviour), **Found** (anything surprising, stale, or broken that you noticed but did not fix).
 
-## Emacs Quick Reference
+## Emacs integration
 
-The Emacs config lives at `basic/editor/emacs/modular/` with 23 modules in `modules/`, loaded in dependency order from `init.el`. Key points:
-
-- Package manager: `straight.el` with `use-package`
-- Keybinding system: Evil mode + `general.el` with SPC leader via `zzc/leader-keys`
-- Notes system: Denote (file-based, no database) in `~/org/notes/`
+Dotconfig owns deployment and shell/window-manager integration; Emacs implementation
+and architecture documentation live in the submodule. Compatibility symlinks at
+`scripts/emacs`, `scripts/build-emacs.sh` and `scripts/setup-fonts.sh` point to
+`basic/editor/emacs/scripts/`, preserving existing launcher and build commands.
