@@ -25,6 +25,9 @@ ROOT = Path(__file__).resolve().parent
 RATE = 16000
 MODEL = "sensevoice-small"
 MAX_PROMPT_CHARS = 1000
+SEGMENTATION_MODEL = "diarization/segmentation-3.0.onnx"
+SPEAKER_MODEL = "diarization/3dspeaker_speech_eres2net_base_sv_zh-cn_3dspeaker_16k.onnx"
+MIN_TURN_SECONDS = 1.0  # shorter speaker turns stay with a neighbour and get no voiceprint
 
 
 @dataclass(frozen=True)
@@ -153,9 +156,12 @@ class SenseVoiceEngine:
         self.vad_config.sample_rate = RATE
         self.vad_config.num_threads = 1
         self.vad_config.provider = "cpu"
+        models = [settings.model_dir / SEGMENTATION_MODEL, settings.model_dir / SPEAKER_MODEL]
+        self.speakers = SpeakerAnalyzer(sherpa_onnx, *models, settings.threads) if all(
+            m.is_file() for m in models) else None
 
-    def new_session(self, context: str = ""):
-        return AudioSession(self, context)
+    def new_session(self, context: str = "", turns: list | None = None):
+        return AudioSession(self, context, turns)
 
     def recognize(self, samples: np.ndarray, context: str = "") -> str:
         # SenseVoice has no biasing input; context is accepted and ignored.
@@ -164,10 +170,10 @@ class SenseVoiceEngine:
         self.recognizer.decode_stream(stream)
         return stream.result.text.strip()
 
-    def transcribe(self, data: bytes, context: str = "") -> dict:
+    def transcribe(self, data: bytes, context: str = "", speakers: bool = False) -> dict:
         start = time.perf_counter()
         samples = decode_audio(data, self.settings.max_audio_seconds)
-        session = self.new_session(context)
+        session = self.new_session(context, self.speakers.turns(samples) if speakers else None)
         # Drain after every window so no queue grows with file duration.
         segments = session.feed(samples, final=True)
         return {
@@ -179,10 +185,59 @@ class SenseVoiceEngine:
         }
 
 
+class SpeakerAnalyzer:
+    """CPU speaker diarization and voiceprints (pyannote segmentation + 3D-Speaker ERes2Net)."""
+
+    def __init__(self, sherpa, segmentation: Path, speaker: Path, threads: int):
+        embedding = sherpa.SpeakerEmbeddingExtractorConfig(model=str(speaker), num_threads=threads)
+        config = sherpa.OfflineSpeakerDiarizationConfig(
+            segmentation=sherpa.OfflineSpeakerSegmentationModelConfig(
+                pyannote=sherpa.OfflineSpeakerSegmentationPyannoteModelConfig(model=str(segmentation)),
+                num_threads=threads,
+            ),
+            embedding=embedding,
+            clustering=sherpa.FastClusteringConfig(num_clusters=-1, threshold=0.5),
+        )
+        if not config.validate():
+            raise RuntimeError("Invalid speaker diarization model configuration")
+        self.diarizer = sherpa.OfflineSpeakerDiarization(config)
+        self.extractor = sherpa.SpeakerEmbeddingExtractor(embedding)
+
+    def turns(self, samples: np.ndarray) -> list[tuple[float, float, int]]:
+        result = self.diarizer.process(np.ascontiguousarray(samples, dtype=np.float32))
+        return [(t.start, t.end, t.speaker) for t in result.sort_by_start_time()]
+
+    def embedding(self, samples: np.ndarray) -> list[float] | None:
+        if len(samples) < MIN_TURN_SECONDS * RATE:
+            return None
+        stream = self.extractor.create_stream()
+        stream.accept_waveform(RATE, samples)
+        stream.input_finished()
+        vector = np.array(self.extractor.compute(stream), dtype=np.float32)
+        norm = float(np.linalg.norm(vector))
+        return [round(float(x), 5) for x in vector / norm] if norm else None
+
+
+def speaker_cuts(turns: list[tuple[float, float, int]], start: float, end: float) -> list[float]:
+    """Times inside [start, end] where diarization hears a different speaker take over."""
+    cuts, last = [], start
+    inside = [t for t in turns if t[1] > start and t[0] < end]
+    for before, after in zip(inside, inside[1:]):
+        if before[2] == after[2]:
+            continue
+        cut = (before[1] + after[0]) / 2
+        if cut - last >= MIN_TURN_SECONDS and end - cut >= MIN_TURN_SECONDS:
+            cuts.append(cut)
+            last = cut
+    return cuts
+
+
 class AudioSession:
-    def __init__(self, engine: SenseVoiceEngine, context: str = ""):
+    def __init__(self, engine: SenseVoiceEngine, context: str = "", turns: list | None = None):
         self.engine = engine
         self.context = context
+        # Diarization turns of the whole input; set only when speaker voiceprints are wanted.
+        self.turns = turns
         self.vad = engine.sherpa.VoiceActivityDetector(engine.vad_config, buffer_size_in_seconds=30)
         self.pending = np.empty(0, dtype=np.float32)
         self.total_samples = 0
@@ -194,17 +249,24 @@ class AudioSession:
             samples = np.array(front.samples, dtype=np.float32, copy=True)
             start = front.start / RATE
             self.vad.pop()
-            text = self.engine.recognize(samples, self.context)
-            if text:
-                segments.append(
-                    {
-                        "text": text,
-                        "start": round(start, 3),
-                        "end": round(
-                            min(start + len(samples) / RATE, self.total_samples / RATE), 3
-                        ),
-                    }
-                )
+            pieces = [(start, samples)]
+            if self.turns is not None:
+                bounds = [round((c - start) * RATE) for c in
+                          speaker_cuts(self.turns, start, start + len(samples) / RATE)]
+                pieces = [(start + a / RATE, samples[a:b]) for a, b in
+                          zip([0, *bounds], [*bounds, len(samples)])]
+            for piece_start, piece in pieces:
+                text = self.engine.recognize(piece, self.context)
+                if not text:
+                    continue
+                segment = {
+                    "text": text,
+                    "start": round(piece_start, 3),
+                    "end": round(min(piece_start + len(piece) / RATE, self.total_samples / RATE), 3),
+                }
+                if self.turns is not None:
+                    segment["embedding"] = self.engine.speakers.embedding(piece)
+                segments.append(segment)
         return segments
 
     def feed(self, samples: np.ndarray, final: bool = False) -> list[dict]:
@@ -379,15 +441,19 @@ def create_app(settings: Settings, engine_factory=None) -> FastAPI:
                     400, "This service uses language=auto for mixed-language speech"
                 )
             response_format = form.get("response_format", "json")
-            if response_format not in ("json", "text"):
-                raise HTTPException(400, "response_format must be json or text")
+            if response_format not in ("json", "text", "verbose_json"):
+                raise HTTPException(400, "response_format must be json, text or verbose_json")
+            if response_format == "verbose_json" and getattr(request.app.state.engine, "speakers", None) is None:
+                raise HTTPException(503, "Speaker models are not installed; run ./asrctl setup")
             # Vocabulary hint (names, jargon) for the model; plain text, never instructions.
             prompt = form.get("prompt", "")
             if not isinstance(prompt, str) or len(prompt) > MAX_PROMPT_CHARS:
                 raise HTTPException(400, f"prompt must be text of at most {MAX_PROMPT_CHARS} characters")
             data = await form["file"].read()
         args = (data, prompt) if prompt else (data,)
-        result = await run_in_threadpool(request.app.state.engine.transcribe, *args)
+        # verbose_json adds a speaker voiceprint ("embedding", unit vector or null) to each segment.
+        kwargs = {"speakers": True} if response_format == "verbose_json" else {}
+        result = await run_in_threadpool(request.app.state.engine.transcribe, *args, **kwargs)
         if response_format == "text":
             return PlainTextResponse(result["text"])
         return result

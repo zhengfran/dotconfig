@@ -66,7 +66,7 @@ unset ASR_API_KEY
 }
 ```
 
-可选 `response_format=text` 返回纯文字。此接口是 OpenAI 风格的子集，不承诺完整兼容：不支持 prompt、热词、翻译、SRT、说话人识别或强制语言。`language` 仅允许 `auto` 或空值。
+可选 `response_format=text` 返回纯文字。`prompt`（≤1000 字）是词汇提示，作为 Qwen 的 context 传入。`response_format=verbose_json` 会在说话人切换处切开片段，并给每个片段加上 `embedding`：512 维单位向量声纹（3D-Speaker ERes2Net），短于 1 秒的片段为 `null`。两段声纹的点积越接近 1，越可能是同一个人。说话人模型由 `./asrctl setup` 下载，CPU 运行。此接口是 OpenAI 风格的子集，不承诺完整兼容：不支持翻译、SRT 或强制语言。`language` 仅允许 `auto` 或空值。
 
 ### 电脑网页需要直接录音时
 

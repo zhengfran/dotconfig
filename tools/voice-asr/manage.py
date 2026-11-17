@@ -42,6 +42,18 @@ ASSETS = {
         "sha256",
         "9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6",
     ),
+    # Speaker turns and voiceprints for response_format=verbose_json.
+    "diarization/segmentation-3.0.onnx": (
+        "https://huggingface.co/csukuangfj/sherpa-onnx-pyannote-segmentation-3-0/resolve/main/model.onnx",
+        "sha256",
+        "220ad67ca923bef2fa91f2390c786097bf305bceb5e261d4af67b38e938e1079",
+    ),
+    "diarization/3dspeaker_speech_eres2net_base_sv_zh-cn_3dspeaker_16k.onnx": (
+        "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/"
+        "3dspeaker_speech_eres2net_base_sv_zh-cn_3dspeaker_16k.onnx",
+        "sha256",
+        "1a331345f04805badbb495c775a6ddffcdd1a732567d5ec8b3d5749e3c7a5e4b",
+    ),
 }
 
 
