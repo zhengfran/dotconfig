@@ -1,5 +1,0 @@
-# Remotely managed tunnel: hostname and origin are configured in Cloudflare.
-# No credentials or ingress rules belong in this tracked file.
-no-autoupdate: true
-metrics: 127.0.0.1:0
-loglevel: warn
