@@ -2,6 +2,12 @@
 
 These are my personal defaults for every coding agent I run (Claude Code, Codex, Pi, dsh). Where a repository's own `AGENTS.md` / `CLAUDE.md` says something more specific, follow the repository.
 
+## Delegation
+
+- In a top-level session, delegate substantive research, implementation, verification, and review to named subagent roles when the harness supports delegation. Handle trivial actions, user interaction, integration, and synthesis directly. If delegation is unavailable, perform the work directly.
+- In a child session, perform the assigned task directly.
+- Use each role's configured harness unless the user requests another.
+
 ## No unit tests
 
 - Never write unit tests, before or after the code, unless I explicitly ask for them. Verify your work by running the real thing (the command, the script, the app) and with throwaway checks you delete afterwards.
